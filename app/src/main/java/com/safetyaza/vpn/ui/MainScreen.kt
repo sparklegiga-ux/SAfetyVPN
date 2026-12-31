@@ -205,7 +205,7 @@ fun MainScreen(
 
             Spacer(modifier = Modifier.height(4.dp))
 
-            TextButton(onClick = { showManualImport = true }) {
+            TextButton(onClick = { showManualDialog = true }) {
                 Icon(
                     imageVector = Icons.Rounded.Edit,
                     contentDescription = null,
