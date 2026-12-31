@@ -241,7 +241,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     includeTunInbound = false
                 )
                 Libv2ray.initCoreEnv(context.filesDir.absolutePath, "")
-                Libv2ray.measureOutboundDelay(configJson, AppConfig.PING_TEST_URL)
+                Libv2ray.measureOutboundDelay(
+                    configJson,
+                    AppConfig.PING_TEST_URL,
+                    AppConfig.PING_TIMEOUT_SEC
+                )
             }.onFailure { error ->
                 _snackbarMessage.tryEmit(
                     error.message ?: "Не удалось измерить пинг"

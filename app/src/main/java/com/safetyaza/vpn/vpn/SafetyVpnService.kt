@@ -163,7 +163,7 @@ class SafetyVpnService : VpnService() {
 
             VpnStateHolder.setMeasuringPing(true)
             val delayMs = runCatching {
-                controller.measureDelay(AppConfig.PING_TEST_URL)
+                controller.measureDelay(AppConfig.PING_TEST_URL, AppConfig.PING_TIMEOUT_SEC)
             }.onFailure { error ->
                 Log.w(TAG, "Connected ping measurement failed", error)
             }.getOrNull()
