@@ -1,0 +1,110 @@
+name: Build SafetyAzaVPN APK
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Download libv2ray.aar from 2dust/AndroidLibXrayLite
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p app/libs
+          TARGET="app/libs/libv2ray.aar"
+          PINNED_URL="https://github.com/2dust/AndroidLibXrayLite/releases/download/v26.12.22/libv2ray.aar"
+
+          if ! curl -fL --retry 3 --retry-delay 2 -o "$TARGET" "$PINNED_URL"; then
+            echo "Pinned release not available, fetching latest release asset..."
+            LATEST_URL=$(curl -fsSL https://api.github.com/repos/2dust/AndroidLibXrayLite/releases/latest \
+              | python3 -c '
+          import json, sys
+          data = json.load(sys.stdin)
+          for asset in data.get("assets", []):
+              if asset.get("name") == "libv2ray.aar":
+                  print(asset["browser_download_url"])
+                  break
+          ')
+            if [ -z "$LATEST_URL" ]; then
+              echo "::error::Could not locate libv2ray.aar in AndroidLibXrayLite releases"
+              exit 1
+            fi
+            curl -fL --retry 3 --retry-delay 2 -o "$TARGET" "$LATEST_URL"
+          fi
+
+          FILE_SIZE=$(wc -c < "$TARGET")
+          echo "Downloaded libv2ray.aar size: ${FILE_SIZE} bytes"
+          if [ "$FILE_SIZE" -lt 1048576 ]; then
+            echo "::error::libv2ray.aar appears invalid or truncated (${FILE_SIZE} bytes)"
+            exit 1
+          fi
+
+      - name: Setup Gradle 8.11.1
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+
+      - name: Configure release signing keystore
+        shell: bash
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [ -n "$KEYSTORE_BASE64" ] && [ -n "$KEYSTORE_PASSWORD" ] && [ -n "$KEY_ALIAS" ] && [ -n "$KEY_PASSWORD" ]; then
+            echo "Using release keystore from GitHub Secrets"
+            echo "$KEYSTORE_BASE64" | base64 --decode > "${GITHUB_WORKSPACE}/release.jks"
+            echo "RELEASE_STORE_FILE=${GITHUB_WORKSPACE}/release.jks" >> "$GITHUB_ENV"
+            echo "RELEASE_STORE_PASSWORD=${KEYSTORE_PASSWORD}" >> "$GITHUB_ENV"
+            echo "RELEASE_KEY_ALIAS=${KEY_ALIAS}" >> "$GITHUB_ENV"
+            echo "RELEASE_KEY_PASSWORD=${KEY_PASSWORD}" >> "$GITHUB_ENV"
+          else
+            echo "GitHub Secrets not set — generating temporary signing keystore for test APK"
+            keytool -genkeypair -v \
+              -keystore "${GITHUB_WORKSPACE}/release-temp.jks" \
+              -keyalg RSA -keysize 2048 -validity 3650 \
+              -alias safetyaza \
+              -storepass safetyaza123 \
+              -keypass safetyaza123 \
+              -dname "CN=SafetyAzaVPN, O=SafetyAza, C=KG"
+            echo "RELEASE_STORE_FILE=${GITHUB_WORKSPACE}/release-temp.jks" >> "$GITHUB_ENV"
+            echo "RELEASE_STORE_PASSWORD=safetyaza123" >> "$GITHUB_ENV"
+            echo "RELEASE_KEY_ALIAS=safetyaza" >> "$GITHUB_ENV"
+            echo "RELEASE_KEY_PASSWORD=safetyaza123" >> "$GITHUB_ENV"
+          fi
+
+      - name: Run unit tests
+        run: gradle testDebugUnitTest --stacktrace
+
+      - name: Build release APK
+        run: gradle assembleRelease --stacktrace
+
+      - name: Verify APK output
+        shell: bash
+        run: |
+          ls -lh app/build/outputs/apk/release/
+          test -f app/build/outputs/apk/release/app-release.apk
+
+      - name: Upload app-release.apk artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: SafetyAzaVPN-release-apk
+          path: app/build/outputs/apk/release/app-release.apk
+          retention-days: 30

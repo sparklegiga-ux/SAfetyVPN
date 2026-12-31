@@ -1,0 +1,17 @@
+# Gradle & Android Studio
+.gradle/
+build/
+app/build/
+local.properties
+*.iml
+.idea/
+.DS_Store
+Thumbs.db
+
+# Keystores & secrets
+*.jks
+*.keystore
+signing.properties
+
+# Prebuilt native core (downloaded automatically in GitHub Actions)
+app/libs/*.aar
